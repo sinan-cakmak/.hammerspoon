@@ -36,8 +36,9 @@ tweak, and extend.
   local project's main source folder.
 - **Spotify Desktop mode** keeps Spotify alone on the rightmost Desktop of its
   display. It reuses that Desktop if empty or creates one to its right if
-  occupied. After a move, it centers Spotify at its pre-move size. If Spotify
-  is already there alone, pressing the shortcut leaves it exactly where it is.
+  occupied. The shortcut centers Spotify at 2022 × 1208, even when it is already
+  alone on that Desktop. On displays too small for this preset, Spotify keeps
+  its pre-move position and size.
 - **Chrome vertical-tab extension**: move through vertical tabs with
   `Cmd+Option+Up/Down`, adding `Shift` to select every traversed tab.
 - **Recenter** a window without changing its size.
@@ -227,6 +228,7 @@ All tunables live in [`config.lua`](config.lua):
   `snapDistance` (magnetic snap radius in px; `0` disables magnetism).
 - **`throw`** — the cursor deadzone, drop animation, and per-display zone profiles.
 - **`fourUp`** — exact left/up/down/right frames shared by quick throw and `Ctrl+Option+J`.
+- **`spotifySize`** — width and height in screen points for the centered Spotify window.
 - **`tile`** — coupled move/resizing: toggle, edge tolerance, neighbour min size.
 - **`clicks`** — the `Fn+F1`/`Fn+F2` click targets and cursor-restore toggle.
 - **`debug`** — set `true` to write logs to `/tmp/hs.log`.

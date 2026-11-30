@@ -1,17 +1,33 @@
 -- Run from the repo root with luajit tests/spotify_space.lua.
 -- The app-window helper and Space transitions are simulated at the OS boundary.
 local spotifyID, otherID = 1001, 1002
-local desktops, windows, moved, created, resized, shortcut
-local screen = {frame = function() return {x = -1600, y = 30, w = 1600, h = 1000} end}
-local size
+local desktops, windows, moved, created, frame, resizeCalls, positionCalls, shortcut
+local bounds = {x = 0, y = 30, w = 5120, h = 1410}
+local screen = {frame = function() return bounds end}
+local rect = {__eq = function(a, b)
+    return a.x == b.x and a.y == b.y and a.w == b.w and a.h == b.h
+end}
+local function rectangle(x, y, w, h)
+    return setmetatable({x = x, y = y, w = w, h = h}, rect)
+end
 local app = {bundleID = function() return "com.spotify.client" end}
 local win = {
     id = function() return spotifyID end,
     application = function() return app end,
     isFullScreen = function() return false end,
     screen = function() return screen end,
-    size = function() return {w = size.w, h = size.h} end,
-    setFrame = function(_, frame) resized = frame end,
+    frame = function()
+        return rectangle(frame.x, frame.y, frame.w, frame.h)
+    end,
+    setSize = function(_, w, h)
+        resizeCalls = resizeCalls + 1
+        -- Ignore the first resize as can happen during a Space transition.
+        if resizeCalls > 1 then frame.w, frame.h = w, h end
+    end,
+    setTopLeft = function(_, x, y)
+        positionCalls = positionCalls + 1
+        frame.x, frame.y = x, y
+    end,
     raise = function(self) return self end,
     focus = function() end,
 }
@@ -37,11 +53,11 @@ package.loaded["hs.spaces"] = {
 
 hs = {
     configdir = ".", printf = function() end, alert = {show = error},
+    geometry = {rect = rectangle},
     window = {frontmostWindow = function() return win end},
     application = {frontmostApplication = function() return app end, watcher = watcherAPI},
     hotkey = {new = function(_, _, callback) shortcut = callback return watcher end},
     eventtap = {new = watcherAPI.new, event = {types = {keyDown = 1, keyUp = 2}}},
-    screen = {watcher = watcherAPI},
     timer = {doAfter = function(_, callback) callback() end},
     task = {new = function(_, callback, args)
         return {start = function()
@@ -50,8 +66,7 @@ hs = {
             else
                 assert(tonumber(args[1]) == spotifyID)
                 moved = assert(tonumber(args[2]))
-                -- Simulate the OS changing the size during the move.
-                size = {w = 500, h = 400}
+                frame = {x = -1550, y = 55, w = 500, h = 400}
                 callback(0, "verified", "")
             end
             return true
@@ -61,17 +76,19 @@ hs = {
 
 local module = require("modules.spotify_space")
 module.start()
-local function check(order, contents, expectedMove, expectedCreated)
-    desktops, windows, created, moved, resized = order, contents, 0, nil, nil
-    size = {w = 1100, h = 700}
+local wideShort = rectangle(1500, 391, 2120, 688)
+local preferred = rectangle(1549, 131, 2022, 1208)
+local function check(order, contents, expectedMove, expectedCreated, start, expected)
+    desktops, windows, created, moved = order, contents, 0, nil
+    resizeCalls, positionCalls = 0, 0
+    start, expected = start or wideShort, expected or preferred
+    frame = rectangle(start.x, start.y, start.w, start.h)
     shortcut()
     assert(not module.busy)
     assert(moved == expectedMove and created == expectedCreated)
-    if expectedMove then
-        assert(resized.w == 1100 and resized.h == 700)
-        assert(resized.x == -1350 and resized.y == 180)
-    else
-        assert(resized == nil)
+    assert(win:frame() == expected)
+    if not expectedMove and start == expected then
+        assert(resizeCalls == 0 and positionCalls == 0)
     end
 end
 
@@ -81,4 +98,9 @@ check({8, 3}, {[3] = {otherID, spotifyID}}, 42, 1)
 check({8, 3}, {[3] = {spotifyID}}, nil, 0)
 check({8, 3}, {[3] = {otherID}}, 42, 1)
 check({8, 3, 99}, {[3] = {}}, 3, 0)
+check({8, 3}, {[3] = {spotifyID}}, nil, 0, preferred)
+
+bounds = {x = -1600, y = 30, w = 1600, h = 1000}
+local compact = rectangle(-1438.5, 94.5, 1100.5, 700.5)
+check({8, 3}, {[3] = {}}, 3, 0, compact, compact)
 print("Spotify Desktop placement checks passed")

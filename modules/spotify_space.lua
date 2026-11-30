@@ -2,12 +2,14 @@
 
 local spaces = require("hs.spaces")
 local coupling = require("lib.coupling")
+local spotifySize = require("config").spotifySize
 
 local MOVE_HELPER = hs.configdir .. "/bin/move-window-to-space"
 local M = { busy = false }
 
 local SPOTIFY_BUNDLE_ID = "com.spotify.client"
 local SETTLE_DELAY = 0.7
+local FRAME_ATTEMPTS = 4
 local SPACE_POLL_DELAY = 0.1
 local SPACE_POLL_ATTEMPTS = 20
 
@@ -26,35 +28,49 @@ local function windowID(win)
     return ok and id or nil
 end
 
-local function centeredFrame(size, screen)
-    local bounds = screen:frame()
-    return {
-        x = bounds.x + (bounds.w - size.w) / 2,
-        y = bounds.y + (bounds.h - size.h) / 2,
-        w = size.w,
-        h = size.h,
-    }
-end
-
-local function centerWindow(win, size, screen)
-    if not windowID(win) then return end
-    screen = screen or win:screen() or hs.screen.mainScreen()
-    size = size or win:frame()
-    coupling.suspend(windowID(win))
-    win:setFrame(centeredFrame(size, screen), 0)
-end
-
-local function finishMove(win, size)
-    M.settleTimer = hs.timer.doAfter(SETTLE_DELAY, function()
-        if windowID(win) then
-            centerWindow(win, size)
-            win:raise():focus()
+-- A Space switch and the subsequent focus change can both alter the frame.
+-- Read it back after focus settles, and retry if macOS ignores a write.
+local function applyFrame(win, frame, attemptsLeft)
+    M.frameTimer = hs.timer.doAfter(0.2, function()
+        local id = windowID(win)
+        if not id then
+            M.busy = false
+            return
         end
-        M.busy = false
+
+        local actual = win:frame()
+        if actual == frame then
+            M.busy = false
+            return
+        end
+        if attemptsLeft == 0 then
+            M.busy = false
+            logError("Could not apply Spotify’s window position and size",
+                string.format("wanted %s, got %s", tostring(frame), tostring(actual)))
+            return
+        end
+
+        coupling.suspend(id)
+        -- setFrame rounds to whole points. These setters preserve fractional
+        -- coordinates too, and positioning last accounts for resize constraints.
+        win:setSize(frame.w, frame.h)
+        win:setTopLeft(frame.x, frame.y)
+        applyFrame(win, frame, attemptsLeft - 1)
     end)
 end
 
-local function moveToSpace(win, targetSpace, size, missionControlIsOpen)
+local function finishMove(win, frame)
+    M.settleTimer = hs.timer.doAfter(SETTLE_DELAY, function()
+        if not windowID(win) then
+            M.busy = false
+            return
+        end
+        win:raise():focus()
+        applyFrame(win, frame, FRAME_ATTEMPTS)
+    end)
+end
+
+local function moveToSpace(win, targetSpace, frame, missionControlIsOpen)
     local id = windowID(win)
     if not id then
         if missionControlIsOpen then spaces.closeMissionControl() end
@@ -87,7 +103,7 @@ local function moveToSpace(win, targetSpace, size, missionControlIsOpen)
                     return
                 end
 
-                finishMove(win, size)
+                finishMove(win, frame)
             end,
             {tostring(id), tostring(targetSpace)}
         )
@@ -116,11 +132,11 @@ local function rightmostDesktop(screenSpaces)
     return nil, "no regular Desktop on this display"
 end
 
-local function waitForNewSpace(win, screen, knownSpaces, size, attemptsLeft)
+local function waitForNewSpace(win, screen, knownSpaces, frame, attemptsLeft)
     local current = spaces.spacesForScreen(screen)
     local rightmost = current and rightmostDesktop(current)
     if rightmost and not knownSpaces[rightmost] then
-        moveToSpace(win, rightmost, size, true)
+        moveToSpace(win, rightmost, frame, true)
         return
     end
 
@@ -132,11 +148,11 @@ local function waitForNewSpace(win, screen, knownSpaces, size, attemptsLeft)
     end
 
     M.spacePollTimer = hs.timer.doAfter(SPACE_POLL_DELAY, function()
-        waitForNewSpace(win, screen, knownSpaces, size, attemptsLeft - 1)
+        waitForNewSpace(win, screen, knownSpaces, frame, attemptsLeft - 1)
     end)
 end
 
-local function createDesktop(win, screen, existingSpaces, size)
+local function createDesktop(win, screen, existingSpaces, frame)
     local knownSpaces = {}
     for _, spaceID in ipairs(existingSpaces) do knownSpaces[spaceID] = true end
 
@@ -148,12 +164,24 @@ local function createDesktop(win, screen, existingSpaces, size)
         return
     end
 
-    waitForNewSpace(win, screen, knownSpaces, size, SPACE_POLL_ATTEMPTS)
+    waitForNewSpace(win, screen, knownSpaces, frame, SPACE_POLL_ATTEMPTS)
+end
+
+local function preferredFrame(win, screen)
+    local bounds = screen:frame()
+    if bounds.w < spotifySize.w or bounds.h < spotifySize.h then
+        return win:frame()
+    end
+    return hs.geometry.rect(
+        bounds.x + math.floor((bounds.w - spotifySize.w) / 2),
+        bounds.y + math.floor((bounds.h - spotifySize.h) / 2),
+        spotifySize.w, spotifySize.h
+    )
 end
 
 local function placeSpotify(win)
     local screen = win:screen()
-    local size = win:size()
+    local frame = preferredFrame(win, screen)
     local screenSpaces, listError = spaces.spacesForScreen(screen)
     local target, err = rightmostDesktop(screenSpaces or {})
     if not target then
@@ -183,15 +211,15 @@ local function placeSpotify(win)
         local alreadyThere = false
         for other in stdout:gmatch("%d+") do
             if tonumber(other) ~= id then
-                createDesktop(win, screen, screenSpaces, size)
+                createDesktop(win, screen, screenSpaces, frame)
                 return
             end
             alreadyThere = true
         end
         if alreadyThere then
-            M.busy = false
+            applyFrame(win, frame, FRAME_ATTEMPTS)
         else
-            moveToSpace(win, target, size, false)
+            moveToSpace(win, target, frame, false)
         end
     end, args)
     if not M.inspectTask or not M.inspectTask:start() then
@@ -273,19 +301,6 @@ local function handleFnFullScreen(event)
     return true
 end
 
-local function recenterSpotifyWindows()
-    local app = hs.application.get(SPOTIFY_BUNDLE_ID)
-    if not app then return end
-
-    for _, win in ipairs(app:allWindows()) do
-        if win:isStandard() and not win:isFullScreen() then
-            local screen = win:screen() or hs.screen.mainScreen()
-            local bounds, size = screen:frame(), win:size()
-            centerWindow(win, {w = math.min(size.w, bounds.w), h = math.min(size.h, bounds.h)}, screen)
-        end
-    end
-end
-
 function M.start()
     M.hotkeys = {
         hs.hotkey.new({"ctrl", "cmd"}, "f", handleSpotifyShortcut),
@@ -304,12 +319,6 @@ function M.start()
         hs.eventtap.event.types.keyUp,
     }, handleFnFullScreen)
     M.fnTap:start()
-
-    M.screenWatcher = hs.screen.watcher.new(function()
-        if M.screenTimer then M.screenTimer:stop() end
-        M.screenTimer = hs.timer.doAfter(1.25, recenterSpotifyWindows)
-    end)
-    M.screenWatcher:start()
 end
 
 return M
