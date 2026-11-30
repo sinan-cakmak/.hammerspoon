@@ -17,9 +17,10 @@ tweak, and extend.
 - **Magnetic edge-snapping**: while moving or resizing with the keyboard, edges
   snap flush to nearby window and screen edges so windows butt together instead
   of overlapping — keep pushing to break free.
-- **Snapping**: halves, full height, maximize, corner quarters, vertical thirds.
-- **Cycling presets**: one key steps through corners (clockwise) or thirds
-  (left→right), starting from whichever slot is nearest.
+- **Snapping**: halves, full height, maximize, corner quarters, vertical thirds,
+  and a measured four-up layout.
+- **Cycling presets**: one key steps through corners, thirds, or the measured
+  four-up slots, starting from whichever slot is nearest.
 - **Revert / toggle**: undo the last snap, press again to toggle back.
 - **Quick throw**: hold `Cmd+Option`, a white dot locks onto the cursor, flick
   the mouse toward a zone, release to drop the window there — with a live
@@ -33,14 +34,19 @@ tweak, and extend.
   a terminal pane that may already be running a process.
 - **Open Codex projects in VS Code** with `Ctrl+Option+Cmd+V`, using the selected
   local project's main source folder.
-- **Spotify Desktop mode**: replace native fullscreen with a same-size,
-  centered Spotify window on a dedicated, reusable Desktop.
+- **Spotify Desktop mode** keeps Spotify alone on the rightmost Desktop of its
+  display. It reuses that Desktop if empty or creates one to its right if
+  occupied. After a move, it centers Spotify at its pre-move size. If Spotify
+  is already there alone, pressing the shortcut leaves it exactly where it is.
 - **Chrome vertical-tab extension**: move through vertical tabs with
   `Cmd+Option+Up/Down`, adding `Shift` to select every traversed tab.
 - **Recenter** a window without changing its size.
 - **Coupled window edges**: resize or move a window and every adjacent window
   touching one of its edges resizes too. Changes propagate through shared
-  neighbours, keeping every window along a T-junction seam aligned.
+  neighbours, keeping every window along a T-junction seam aligned. Hold
+  **Command** while resizing or moving to leave neighbouring windows unchanged.
+  Pressing Command during a mouse drag detaches it for the rest of that drag,
+  including delayed resize events after release; the next normal drag couples again.
 - **Unminimize** the frontmost app's minimized window.
 
 ---
@@ -109,6 +115,7 @@ or a screen edge. Keep holding the key to push past the magnet.
 | `Ctrl+Option + -`       | Shrink (centered)                                              |
 | `Ctrl+Option + U`       | Cycle corner quarters, clockwise from the nearest              |
 | `Ctrl+Option + D`       | Cycle vertical thirds (left → center → right) from the nearest |
+| `Ctrl+Option + J`       | Cycle four-up (left → up → down → right) from the nearest        |
 | `Ctrl+Option + C`       | Recenter the window (keeps its current size)                   |
 | `Ctrl+Option + Delete`  | Revert the last snap (press again to toggle back)              |
 
@@ -117,6 +124,11 @@ snaps to the nearest one; if it already is, it advances to the next. Cycle
 progress is tracked against the frame the window *actually* ended up with, so
 apps that refuse to shrink past a minimum size (e.g. Slack) still advance
 through the slots instead of getting stuck.
+
+The four-up slots on the 5120×1440 display run thin → thick → thick → thin
+from left to right, with widths of 1096, 1464, 1660, and 899 pixels. They are fixed
+layout positions; **J** moves whichever window is focused.
+The same frames define quick throw's left, up, down, and right destinations.
 
 ### Multi-display — `Ctrl + Option + Cmd`
 
@@ -154,7 +166,7 @@ their height, anchored at the top or bottom edge.
 | `Ctrl+Shift+Alt + D` | Dump quick-throw diagnostics to the log               |
 | `Ctrl+Option+Cmd + V` | Open Finder's or Warp's active directory in VS Code |
 | `Ctrl+Option+Cmd + V` | Open the selected Codex project's main folder in VS Code (Codex only) |
-| `Fn+F` / `Ctrl+Cmd+F` | Toggle Spotify's centered, non-fullscreen Desktop (Spotify only) |
+| `Fn+F` / `Ctrl+Cmd+F` | Place Spotify alone on the rightmost Desktop (Spotify only) |
 | `Cmd+Option + ↑ / ↓` | Previous / next Chrome tab                             |
 | `Cmd+Option+Shift + ↑ / ↓` | Travel while selecting Chrome tabs (extension required) |
 
@@ -189,7 +201,7 @@ their height, anchored at the top or bottom edge.
     ├── search_selection.lua # Google selected text in the default browser
     ├── finder_vscode.lua # Open Finder/Warp's current directory in VS Code
     ├── codex_vscode.lua  # Open the selected Codex project's main folder in VS Code
-    ├── spotify_space.lua # Center Spotify on a dedicated reusable Desktop
+    ├── spotify_space.lua # Place Spotify alone on the rightmost Desktop
     ├── chrome_tabs.lua      # Bridge for Chrome traversal/selection shortcuts
     └── app_control.lua   # Unminimize, app utilities
 ```
@@ -214,6 +226,7 @@ All tunables live in [`config.lua`](config.lua):
 - **`move`** — step sizes, acceleration, timer interval, minimum window size, and
   `snapDistance` (magnetic snap radius in px; `0` disables magnetism).
 - **`throw`** — the cursor deadzone, drop animation, and per-display zone profiles.
+- **`fourUp`** — exact left/up/down/right frames shared by quick throw and `Ctrl+Option+J`.
 - **`tile`** — coupled move/resizing: toggle, edge tolerance, neighbour min size.
 - **`clicks`** — the `Fn+F1`/`Fn+F2` click targets and cursor-restore toggle.
 - **`debug`** — set `true` to write logs to `/tmp/hs.log`.
@@ -221,13 +234,11 @@ All tunables live in [`config.lua`](config.lua):
 ### Codex projects in VS Code
 
 With the Codex desktop app focused, press `Ctrl+Option+Cmd+V` to open the selected
-local project's first source folder in Visual Studio Code. Hammerspoon reads
-`$CODEX_HOME/.codex-global-state.json` (or `~/.codex/.codex-global-state.json`)
-once per keypress and resolves `selected-project.projectId` through
-`local-projects` to `rootPaths[1]`. It shows a message for a missing or remote
-selection, or an unavailable folder. VS Code must be installed and Hammerspoon
-must remain running. This uses Codex's internal saved-state format, which can
-change with app updates or lag behind the visible selection.
+local project's first source folder in Visual Studio Code. On each keypress,
+Hammerspoon reads the current account's project selection from
+`.codex-global-state.sqlite` in `$CODEX_HOME` (default `~/.codex`). Older
+installs that only have `.codex-global-state.json` use that file. A missing or
+remote selection, or an unavailable folder, shows an alert.
 
 ### Click points
 

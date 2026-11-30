@@ -31,6 +31,44 @@ function M.start()
 
     local frames = {}  -- winId -> last known frame
 
+    -- Accessibility frame notifications can arrive after mouse-up and Command
+    -- release. Remember Command for the whole gesture and its trailing events.
+    -- Keep this tap constant-time: no window queries or frame changes here.
+    local mouseHeld, detached = false, false
+    local detachedUntil = 0
+    local releaseGrace = 0.7
+    local eventTypes = hs.eventtap.event.types
+    M.modifierTap = hs.eventtap.new({
+        eventTypes.flagsChanged, eventTypes.leftMouseDown, eventTypes.leftMouseUp,
+    }, function(event)
+        local kind = event:getType()
+        local cmd = event:getFlags().cmd
+        if kind == eventTypes.leftMouseDown then
+            mouseHeld, detached = true, cmd == true
+            detachedUntil = 0 -- a new ordinary drag couples immediately
+        elseif kind == eventTypes.flagsChanged then
+            if mouseHeld and cmd then detached = true end
+        elseif kind == eventTypes.leftMouseUp then
+            if detached or cmd then
+                detachedUntil = hs.timer.secondsSinceEpoch() + releaseGrace
+            end
+            mouseHeld, detached = false, false
+        end
+        return false
+    end):start()
+
+    local function commandDetaches()
+        -- Also sample current state in case the frame callback precedes the
+        -- modifier event. Once observed during a drag, keep the decision latched.
+        if hs.eventtap.checkKeyboardModifiers().cmd then
+            if mouseHeld then detached = true end
+            detachedUntil = hs.timer.secondsSinceEpoch() + releaseGrace
+            return true
+        end
+        return (mouseHeld and detached)
+            or hs.timer.secondsSinceEpoch() < detachedUntil
+    end
+
     local function near(a, b) return math.abs(a - b) <= adj end
 
     -- Do the two 1-D spans [a1,a2] and [b1,b2] overlap (with real overlap > 0)?
@@ -87,6 +125,10 @@ function M.start()
 
     local function handleFrameChange(win, old, new)
         local sourceId = win:id()
+
+        -- The watcher still records every frame while detached, so delayed
+        -- notifications cannot replay an old resize after Command is released.
+        if commandDetaches() then return end
 
         -- Placement operations such as quick throw explicitly suspend coupling;
         -- direct mouse and held-arrow moves should keep neighbours attached.

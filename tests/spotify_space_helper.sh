@@ -6,7 +6,7 @@ repo_dir="${0:A:h:h}"
 module="$repo_dir/modules/spotify_space.lua"
 helper="$repo_dir/bin/move-window-to-space"
 
-luajit -e "assert(loadfile('$module'))"
+(cd "$repo_dir" && luajit tests/spotify_space.lua)
 
 if RIPGREP_CONFIG_PATH=/dev/null rg -q 'spaces\.moveWindowToSpace' "$module"; then
     print -u2 "Spotify module regressed to Hammerspoon's broken macOS 15+ move API"

@@ -61,6 +61,43 @@ static bool window_is_on_space(
     return found;
 }
 
+// Hammerspoon can enumerate a background Space's window IDs, but Accessibility
+// only resolves windows on visible Spaces. Look up these specific IDs in Quartz.
+static int print_app_windows(int count, const char *ids[]) {
+    CFMutableArrayRef windows = CFArrayCreateMutable(NULL, count, NULL);
+    for (int index = 0; index < count; index++) {
+        uint32_t id = 0;
+        if (!parse_u32(ids[index], &id)) {
+            CFRelease(windows);
+            fprintf(stderr, "invalid window ID\n");
+            return 64;
+        }
+        // Quartz expects raw CGWindowIDs, not CFNumbers.
+        CFArrayAppendValue(windows, (const void *)(uintptr_t)id);
+    }
+
+    NSArray *entries = CFBridgingRelease(CGWindowListCreateDescriptionFromArray(windows));
+    CFRelease(windows);
+    if (!entries) {
+        fprintf(stderr, "could not read window descriptions\n");
+        return 4;
+    }
+
+    for (NSDictionary *entry in entries) {
+        // Exclude wallpaper, the Dock, menus, and transparent or empty surfaces.
+        if ([entry[(id)kCGWindowLayer] intValue] != kCGNormalWindowLevel ||
+            [entry[(id)kCGWindowAlpha] doubleValue] <= 0) continue;
+
+        CGRect bounds;
+        if (!CGRectMakeWithDictionaryRepresentation(
+                (__bridge CFDictionaryRef)entry[(id)kCGWindowBounds], &bounds) ||
+            bounds.size.width <= 1 || bounds.size.height <= 1) continue;
+
+        printf("%u\n", [entry[(id)kCGWindowNumber] unsignedIntValue]);
+    }
+    return 0;
+}
+
 static uint32_t largest_window_for_bundle(NSString *bundle_id) {
     NSRunningApplication *app =
         [NSRunningApplication runningApplicationsWithBundleIdentifier:bundle_id].firstObject;
@@ -221,6 +258,10 @@ static int move_window(uint32_t window_id, uint64_t space_id) {
 int main(int argc, const char *argv[]) {
     @autoreleasepool {
         if (argc == 2 && strcmp(argv[1], "--probe") == 0) return run_probe();
+
+        if (argc >= 2 && strcmp(argv[1], "--app-windows") == 0) {
+            return print_app_windows(argc - 2, argv + 2);
+        }
 
         if (argc == 3 && strcmp(argv[1], "--find-bundle") == 0) {
             uint32_t window_id = largest_window_for_bundle(

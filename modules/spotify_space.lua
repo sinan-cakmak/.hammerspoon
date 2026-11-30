@@ -1,18 +1,10 @@
--- Give Spotify a fullscreen-like Space without making its window fullscreen.
---   Fn + F              -> enter/leave Spotify's centered Space
---   Ctrl + Cmd + F      -> same behavior (legacy macOS fullscreen shortcut)
+-- Fn+F and Ctrl+Cmd+F place Spotify alone on the rightmost Desktop of its display.
 
 local spaces = require("hs.spaces")
 local coupling = require("lib.coupling")
 
-local SETTINGS_KEY = "spotify_space.session"
 local MOVE_HELPER = hs.configdir .. "/bin/move-window-to-space"
-local savedSession = hs.settings.get(SETTINGS_KEY)
-
-local M = {
-    session = type(savedSession) == "table" and savedSession or {},
-    busy = false,
-}
+local M = { busy = false }
 
 local SPOTIFY_BUNDLE_ID = "com.spotify.client"
 local SETTLE_DELAY = 0.7
@@ -28,44 +20,22 @@ local function isSpotify(app)
     return app and app:bundleID() == SPOTIFY_BUNDLE_ID
 end
 
-local function saveSession()
-    hs.settings.set(SETTINGS_KEY, M.session)
-end
-
 local function windowID(win)
     if not win then return nil end
     local ok, id = pcall(function() return win:id() end)
     return ok and id or nil
 end
 
-local function contains(list, wanted)
-    for _, value in ipairs(list or {}) do
-        if value == wanted then return true end
-    end
-    return false
-end
-
-local function spaceExists(spaceID)
-    if not spaceID then return false end
-    local ok, spaceType = pcall(spaces.spaceType, spaceID)
-    return ok and spaceType == "user"
-end
-
 local function centeredFrame(size, screen)
     local bounds = screen:frame()
-    local width = math.min(size.w, bounds.w)
-    local height = math.min(size.h, bounds.h)
-
     return {
-        x = bounds.x + (bounds.w - width) / 2,
-        y = bounds.y + (bounds.h - height) / 2,
-        w = width,
-        h = height,
+        x = bounds.x + (bounds.w - size.w) / 2,
+        y = bounds.y + (bounds.h - size.h) / 2,
+        w = size.w,
+        h = size.h,
     }
 end
 
--- Keep the exact window size when it fits. On a smaller display, shrink only
--- enough to keep the whole Spotify window usable, then center it.
 local function centerWindow(win, size, screen)
     if not windowID(win) then return end
     screen = screen or win:screen() or hs.screen.mainScreen()
@@ -136,52 +106,21 @@ local function moveToSpace(win, targetSpace, size, missionControlIsOpen)
     end
 end
 
-local function firstOtherUserSpace(screen, excludedSpace)
-    local screenSpaces = spaces.spacesForScreen(screen) or {}
-    for _, spaceID in ipairs(screenSpaces) do
-        if spaceID ~= excludedSpace and spaces.spaceType(spaceID) == "user" then
-            return spaceID
-        end
+local function rightmostDesktop(screenSpaces)
+    for index = #screenSpaces, 1, -1 do
+        local id = screenSpaces[index]
+        local kind, err = spaces.spaceType(id)
+        if not kind then return nil, err end
+        if kind == "user" then return id end
     end
-    return nil
+    return nil, "no regular Desktop on this display"
 end
 
-local function leaveSpotifySpace(win, session)
-    local destination = session.homeSpace
-    if not spaceExists(destination) then
-        destination = firstOtherUserSpace(win:screen(), session.spotifySpace)
-    end
-
-    if not destination then
-        M.busy = false
-        logError("Could not find a Desktop to return Spotify to", "no user Space available")
-        return
-    end
-
-    moveToSpace(win, destination, win:frame(), false)
-end
-
-local function findNewSpace(screen, knownSpaces)
-    local currentSpaces = spaces.spacesForScreen(screen)
-    if not currentSpaces then return nil end
-
-    -- addSpaceToScreen appends at the far-right edge, so search backwards.
-    for index = #currentSpaces, 1, -1 do
-        local spaceID = currentSpaces[index]
-        if not knownSpaces[spaceID] and spaces.spaceType(spaceID) == "user" then
-            return spaceID
-        end
-    end
-    return nil
-end
-
-local function waitForNewSpace(win, screen, knownSpaces, session, size, attemptsLeft)
-    local newSpace = findNewSpace(screen, knownSpaces)
-    if newSpace then
-        session.spotifySpace = newSpace
-        M.session = session
-        saveSession()
-        moveToSpace(win, newSpace, size, true)
+local function waitForNewSpace(win, screen, knownSpaces, size, attemptsLeft)
+    local current = spaces.spacesForScreen(screen)
+    local rightmost = current and rightmostDesktop(current)
+    if rightmost and not knownSpaces[rightmost] then
+        moveToSpace(win, rightmost, size, true)
         return
     end
 
@@ -193,40 +132,14 @@ local function waitForNewSpace(win, screen, knownSpaces, session, size, attempts
     end
 
     M.spacePollTimer = hs.timer.doAfter(SPACE_POLL_DELAY, function()
-        waitForNewSpace(win, screen, knownSpaces, session, size, attemptsLeft - 1)
+        waitForNewSpace(win, screen, knownSpaces, size, attemptsLeft - 1)
     end)
 end
 
-local function enterSpotifySpace(win, session)
-    local screen = win:screen() or hs.screen.mainScreen()
-    local size = win:frame()
-    local homeSpace = spaces.activeSpaceOnScreen(screen)
-
-    session = session or {}
-    session.homeSpace = homeSpace
-
-    -- Reuse the remembered Desktop instead of accumulating a new blank Desktop
-    -- every time the shortcut is toggled or Hammerspoon is reloaded.
-    if spaceExists(session.spotifySpace)
-        and spaces.spaceDisplay(session.spotifySpace) == screen:getUUID() then
-        M.session = session
-        saveSession()
-        moveToSpace(win, session.spotifySpace, size, false)
-        return
-    end
-
-    local existingSpaces, listError = spaces.spacesForScreen(screen)
-    if not existingSpaces then
-        M.busy = false
-        logError("Could not read the current Desktops", listError)
-        return
-    end
-
+local function createDesktop(win, screen, existingSpaces, size)
     local knownSpaces = {}
     for _, spaceID in ipairs(existingSpaces) do knownSpaces[spaceID] = true end
 
-    -- Leave Mission Control open so gotoSpace can finish the operation with a
-    -- single visual transition.
     local added, addError = spaces.addSpaceToScreen(screen, false)
     if not added then
         spaces.closeMissionControl()
@@ -235,10 +148,59 @@ local function enterSpotifySpace(win, session)
         return
     end
 
-    waitForNewSpace(win, screen, knownSpaces, session, size, SPACE_POLL_ATTEMPTS)
+    waitForNewSpace(win, screen, knownSpaces, size, SPACE_POLL_ATTEMPTS)
 end
 
-local function toggleSpotifySpace()
+local function placeSpotify(win)
+    local screen = win:screen()
+    local size = win:size()
+    local screenSpaces, listError = spaces.spacesForScreen(screen)
+    local target, err = rightmostDesktop(screenSpaces or {})
+    if not target then
+        M.busy = false
+        logError("Could not read the rightmost Desktop", listError or err)
+        return
+    end
+
+    -- Space membership works off-screen. Filter its IDs by window layer to
+    -- avoid mistaking the desktop wallpaper or menu bar for another app.
+    local ids, windowError = spaces.windowsForSpace(target, false)
+    if not ids then
+        M.busy = false
+        logError("Could not inspect the rightmost Desktop", windowError)
+        return
+    end
+    local args = {"--app-windows"}
+    for _, id in ipairs(ids) do args[#args + 1] = tostring(id) end
+    M.inspectTask = hs.task.new(MOVE_HELPER, function(code, stdout, stderr)
+        local id = windowID(win)
+        if code ~= 0 or not id then
+            M.busy = false
+            logError("Could not inspect the rightmost Desktop", code ~= 0 and stderr or "Spotify window disappeared")
+            return
+        end
+
+        local alreadyThere = false
+        for other in stdout:gmatch("%d+") do
+            if tonumber(other) ~= id then
+                createDesktop(win, screen, screenSpaces, size)
+                return
+            end
+            alreadyThere = true
+        end
+        if alreadyThere then
+            M.busy = false
+        else
+            moveToSpace(win, target, size, false)
+        end
+    end, args)
+    if not M.inspectTask or not M.inspectTask:start() then
+        M.busy = false
+        logError("Could not inspect the rightmost Desktop", MOVE_HELPER)
+    end
+end
+
+local function handleSpotifyShortcut()
     if M.busy then return end
 
     local win = hs.window.frontmostWindow()
@@ -252,7 +214,7 @@ local function toggleSpotifySpace()
         win:setFullScreen(false)
         M.fullscreenTimer = hs.timer.doAfter(1.2, function()
             M.busy = false
-            toggleSpotifySpace()
+            handleSpotifyShortcut()
         end)
         return
     end
@@ -266,14 +228,7 @@ local function toggleSpotifySpace()
         return
     end
 
-    local session = M.session
-    local windowSpaces = spaces.windowSpaces(win) or {}
-
-    if session and contains(windowSpaces, session.spotifySpace) then
-        leaveSpotifySpace(win, session)
-    else
-        enterSpotifySpace(win, session)
-    end
+    placeSpotify(win)
 end
 
 local function setHotkeysEnabled(app)
@@ -314,7 +269,7 @@ local function handleFnFullScreen(event)
 
     M.swallowFnF = true
     M.fnResetTimer = hs.timer.doAfter(1, function() M.swallowFnF = false end)
-    M.fnDispatchTimer = hs.timer.doAfter(0, toggleSpotifySpace)
+    M.fnDispatchTimer = hs.timer.doAfter(0, handleSpotifyShortcut)
     return true
 end
 
@@ -324,14 +279,16 @@ local function recenterSpotifyWindows()
 
     for _, win in ipairs(app:allWindows()) do
         if win:isStandard() and not win:isFullScreen() then
-            centerWindow(win, win:frame())
+            local screen = win:screen() or hs.screen.mainScreen()
+            local bounds, size = screen:frame(), win:size()
+            centerWindow(win, {w = math.min(size.w, bounds.w), h = math.min(size.h, bounds.h)}, screen)
         end
     end
 end
 
 function M.start()
     M.hotkeys = {
-        hs.hotkey.new({"ctrl", "cmd"}, "f", toggleSpotifySpace),
+        hs.hotkey.new({"ctrl", "cmd"}, "f", handleSpotifyShortcut),
     }
 
     M.appWatcher = hs.application.watcher.new(function(_, event, app)

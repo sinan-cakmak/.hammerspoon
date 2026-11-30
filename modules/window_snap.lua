@@ -5,17 +5,27 @@
 --   Ctrl+Alt + Return             -> maximize to fill the whole display
 --   Ctrl+Alt + U                  -> cycle corner quarters (clockwise from nearest)
 --   Ctrl+Alt + D                  -> cycle vertical thirds (left -> center -> right, from nearest)
+--   Ctrl+Alt + J                  -> cycle measured four-up frames (left -> up -> down -> right)
 --   Ctrl+Alt + Delete             -> revert the last snap (press again to toggle back)
 --
 -- Cycle behaviour: if the window isn't already sitting in one of the cycle's
 -- slots, it snaps to the nearest slot; if it already is, it advances to the next.
 
 local cfg = require("config")
+local coupling = require("lib.coupling")
 
 local M = {}
 
 -- Compute the target frame for a named position on the window's screen.
 local function frameFor(position, win)
+    -- These are absolute, measured slots on the ultrawide, shared with quick
+    -- throw. Copy the table so Hammerspoon cannot mutate the configured frame.
+    local fourUpSlot = position:match("^fourUp:(.+)$")
+    if fourUpSlot then
+        local slot = cfg.fourUp[fourUpSlot]
+        return {x = slot.x, y = slot.y, w = slot.w, h = slot.h}
+    end
+
     local max = win:screen():frame()
     local f = {x = max.x, y = max.y, w = max.w, h = max.h}
 
@@ -79,6 +89,7 @@ local prevFrames = {}
 -- The 0 duration disables the default ~0.2s slide animation, so snaps are instant.
 local function applyFrame(win, newFrame)
     prevFrames[win:id()] = win:frame()
+    coupling.suspend(win:id())  -- a preset should not resize touching windows
     win:setFrame(newFrame, 0)
 end
 
@@ -91,6 +102,7 @@ local function revert()
     local saved = prevFrames[id]
     if not saved then return end
     prevFrames[id] = win:frame()
+    coupling.suspend(id)
     win:setFrame(saved, 0)  -- 0 = instant, matching applyFrame
 end
 
@@ -173,6 +185,12 @@ function M.start()
     -- Vertical thirds, cycled left -> center -> right starting from the nearest.
     hs.hotkey.bind(mods, "d", function()
         cycle("thirds", {"leftthird", "centerthird", "rightthird"})
+    end)
+
+    -- The four slots match the current VS Code, ChatGPT, Chrome and Warp
+    -- rectangles; the cycle moves the focused window, not app-specific windows.
+    hs.hotkey.bind(mods, "j", function()
+        cycle("fourUp", {"fourUp:left", "fourUp:up", "fourUp:down", "fourUp:right"})
     end)
 
     -- Revert the last snap (toggles between current and previous frame).

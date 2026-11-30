@@ -3,13 +3,26 @@
 local cfg = require("config")
 local M = {}
 local CODEX_BUNDLE_ID = "com.openai.codex"
-local STATE_PATH = (os.getenv("CODEX_HOME") or (os.getenv("HOME") .. "/.codex"))
-    .. "/.codex-global-state.json"
+local STATE_BASE = (os.getenv("CODEX_HOME") or (os.getenv("HOME") .. "/.codex"))
+    .. "/.codex-global-state"
+local SELECTION_QUERY = [[
+    SELECT json_group_object(key, json(value))
+    FROM settings
+    WHERE scope = 'global' AND (
+        key IN ('electron-renderer-content-owner', 'selected-project', 'local-projects')
+        OR key GLOB 'electron-owner-value:selected-project:*'
+    )
+]]
 
 -- Keep project selection strict: a missing/remote selection must not fall back
 -- to an old workspace and open the wrong project.
 function M.projectPathFromState(state)
-    local selected = type(state) == "table" and state["selected-project"]
+    local key = "selected-project"
+    local owner = type(state) == "table" and state["electron-renderer-content-owner"]
+    if type(owner) == "string" then
+        key = "electron-owner-value:selected-project:" .. owner
+    end
+    local selected = type(state) == "table" and state[key]
     if type(selected) ~= "table" or selected.type ~= "local" then
         return nil, "Select a local Codex project first"
     end
@@ -23,11 +36,34 @@ function M.projectPathFromState(state)
     return path
 end
 
-function M.currentProjectPath()
-    local file = io.open(STATE_PATH, "r")
-    if not file then return nil, "Could not read Codex's project selection" end
+local function readSelection()
+    local path = STATE_BASE .. ".sqlite"
+    -- After migration the JSON file can still exist with an older selection.
+    if hs.fs.attributes(path, "mode") then
+        local sqlite = hs.sqlite3
+        local db = sqlite.open(path, sqlite.OPEN_READONLY)
+        if not db then return nil end
+        db:busy_timeout(100)
+        local raw
+        local result = db:exec(SELECTION_QUERY, function(_, _, values)
+            raw = values[1]
+            return 0
+        end)
+        db:close()
+        if result == sqlite.OK then return raw end
+        return nil
+    end
+
+    local file = io.open(STATE_BASE .. ".json", "r")
+    if not file then return nil end
     local raw = file:read("*a")
     file:close()
+    return raw
+end
+
+function M.currentProjectPath()
+    local raw = readSelection()
+    if not raw then return nil, "Could not read Codex's project selection" end
     local ok, state = pcall(hs.json.decode, raw)
     if not ok or type(state) ~= "table" then
         return nil, "Could not read Codex's project selection"

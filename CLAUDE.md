@@ -45,7 +45,8 @@ Programmatic frame changes fire the same events, which would make unrelated
 windows follow along.
 `lib/coupling.lua` is the shared, time-based suppression flag that prevents this:
 **any module that moves a window programmatically must call
-`coupling.suspend(win:id())` first** (see `window_throw.lua`, `window_display.lua`).
+`coupling.suspend(win:id())` first** (see `window_throw.lua`,
+`window_display.lua`, and `window_snap.lua`).
 It is time-based because the events arrive asynchronously, after the `setFrame`.
 
 That module distinguishes a one-sided *resize* from a *move*: one moved edge
@@ -78,8 +79,10 @@ slot, so the cycle re-snaps in place forever instead of advancing. Keep this
 "compare against the real, post-clamp frame" property if you touch `cycle()`.
 
 `frameFor(position, win)` is the single place that computes named slot geometry
-(halves, thirds, quarters, `maximize`, `center`, full-height `up`). Add new
-positions there rather than computing frames at the call site.
+(halves, thirds, quarters, `maximize`, `center`, full-height `up`). The
+`fourUp:*` positions copy the measured frames from `config.fourUp`, which also
+defines the cardinal quick-throw zones. Add new positions there rather than
+computing frames at the call site.
 
 ## Conventions
 

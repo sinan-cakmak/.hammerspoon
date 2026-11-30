@@ -85,6 +85,8 @@ return {
         minSize = 80,        -- don't shrink a neighbour below this
     },
 
+    fourUp = fourUp,
+
     -- Quick throw. Zones are grouped into per-display profiles: a throw only
     -- activates when the screen under the cursor matches a profile's resolution.
     -- This keeps the setup specific to the display it was designed for; add more
