@@ -1,10 +1,11 @@
 -- Quick throw: hold Cmd+Option to lock the cursor (white dot), move the mouse
 -- in a direction to fling the window under the cursor into a target zone.
--- Release the modifiers to commit. Zones are defined in config.lua.
+-- Release the modifiers to commit the previewed zone.
 
 local cfg      = require("config")
 local util     = require("lib.util")
 local coupling = require("lib.coupling")
+local halfAndQuarterZones = require("lib.half_and_quarter_zones")
 
 local log = util.logger("throw")
 
@@ -29,14 +30,16 @@ function M.start()
     local count  = 0
     local zones  = nil   -- zone set for the screen of the current throw
 
-    -- Find the throw profile matching a screen's full resolution, if any.
-    local function profileForScreen(screen)
+    local function zonesForScreen(screen)
         if not screen then return nil end
         local ff = screen:fullFrame()
         for _, p in ipairs(profiles) do
             if math.abs(ff.w - p.screen.w) < 2 and math.abs(ff.h - p.screen.h) < 2 then
-                return p
+                return p.zones
             end
+        end
+        if screen:getUUID() == cfg.throw.macBookDisplayUUID then
+            return halfAndQuarterZones(screen:frame())
         end
         return nil
     end
@@ -120,10 +123,11 @@ function M.start()
         if not active then return end
         active = false
         if timer then timer:stop(); timer = nil end
-        if shouldCommit ~= false and dir and window then
+        local target = dir and zones[dir]
+        if shouldCommit ~= false and target and window then
             coupling.suspend(window:id())  -- don't drag neighbours on a throw
             local ok, err = pcall(function()
-                window:setFrame(zones[dir], animation)  -- short, fast glide
+                window:setFrame(target, animation)
                 window:raise()   -- bring it above the other windows at that spot
                 window:focus()   -- and make it the active window
             end)
@@ -164,12 +168,11 @@ function M.start()
         origin = hs.mouse.absolutePosition()
 
         -- Only activate on a display that has a matching throw profile.
-        local profile = profileForScreen(hs.mouse.getCurrentScreen())
-        if not profile then
+        zones = zonesForScreen(hs.mouse.getCurrentScreen())
+        if not zones then
             log("startThrow #%d: no throw profile for current screen -- ignoring", count)
             return
         end
-        zones = profile.zones
 
         window = windowUnderPoint(origin)
         if not window then

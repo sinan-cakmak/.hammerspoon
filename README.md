@@ -84,9 +84,8 @@ Then:
 3. Click the Hammerspoon menu-bar icon → **Reload Config** (or run
    `hs.reload()` in the console). You'll see a "Hammerspoon config loaded" alert.
 
-> **Important:** the quick-throw zones are hard-coded to a specific display
-> layout and **must be customized for your monitor** — see
-> [Customizing throw zones](#customizing-throw-zones).
+Quick throw has layouts for the MacBook display and the 5120×1440 ultrawide.
+See [Customizing throw zones](#customizing-throw-zones) to configure another display.
 
 ---
 
@@ -151,6 +150,10 @@ when only one display is connected.
 3. Release the keys to drop the window into that zone (it's raised and focused).
 
 Releasing without moving past the deadzone does nothing.
+
+On the MacBook display, throw left or right to fill that half of the usable
+screen. Throw diagonally to fill the matching corner quarter. Straight up and
+down have no assigned zone.
 
 On the 5120×1440 display, full-height throws use four columns in thin → thick →
 thick → thin order. Diagonal throws align with the outer columns and use 55% of
@@ -262,9 +265,14 @@ machine you'll actually use:** put the cursor over the target, press
 
 ### Customizing throw zones
 
-Throw zones are grouped into **per-display profiles**. A throw only activates
-when the screen under the cursor matches a profile's resolution, so a layout
-tuned for one monitor won't fire on another. Each profile looks like:
+Quick throw uses the screen under the cursor when the gesture starts. Measured
+profiles match the full display resolution. For the MacBook, `macBookDisplayUUID`
+identifies the built-in panel and its current usable area determines the halves
+and quarters. To find that value on another MacBook, run
+`hs.mouse.getCurrentScreen():getUUID()` in the Hammerspoon console with the
+pointer on the built-in screen.
+
+A measured profile looks like this.
 
 ```lua
 throw = {

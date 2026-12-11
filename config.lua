@@ -90,13 +90,12 @@ return {
     -- Spotify window measured on the 5120×1440 display, in screen points.
     spotifySize = {w = 2022, h = 1208},
 
-    -- Quick throw. Zones are grouped into per-display profiles: a throw only
-    -- activates when the screen under the cursor matches a profile's resolution.
-    -- This keeps the setup specific to the display it was designed for; add more
-    -- profiles for other monitors later. Zones are absolute screen coordinates.
+    -- Quick throw uses measured profiles first (including when mirroring the
+    -- ultrawide), then halves and quarters on this MacBook's built-in display.
     throw = {
         deadzone = 40,   -- px the cursor must travel before a direction locks in
         animation = 0,   -- seconds for the drop animation (0 = instant, no glide)
+        macBookDisplayUUID = "37D8832A-2D66-02CA-B9F7-8F30A301B230",
         profiles = {
             {
                 name = "ultrawide 32:9 (5120x1440)",

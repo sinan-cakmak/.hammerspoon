@@ -93,9 +93,9 @@ computing frames at the call site.
   It also polls modifier state on a timer rather than trusting a single release
   event, and runs a watchdog that re-enables the event tap (macOS disables taps
   whose callback stalls — the classic "stops working after a while").
-- Throw zones are absolute screen coordinates grouped into per-display
-  `profiles`, matched by full display resolution, so a layout tuned for one
-  monitor doesn't fire on another.
+- Quick throw checks measured `profiles` by full display resolution first.
+  The MacBook panel matches by UUID and shares its work-area halves and quarters
+  with keyboard snapping via `lib/half_and_quarter_zones.lua`.
 - Keyboard layout: bindings use `ı` (Turkish dotless i) alongside `j/k/l`.
 
 ## Keeping docs current

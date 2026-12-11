@@ -13,6 +13,7 @@
 
 local cfg = require("config")
 local coupling = require("lib.coupling")
+local halfAndQuarterZones = require("lib.half_and_quarter_zones")
 
 local M = {}
 
@@ -27,14 +28,11 @@ local function frameFor(position, win)
     end
 
     local max = win:screen():frame()
+    local zone = halfAndQuarterZones(max)[position]
+    if zone then return zone end
     local f = {x = max.x, y = max.y, w = max.w, h = max.h}
 
-    if position == "left" then
-        f.w = max.w / 2
-    elseif position == "right" then
-        f.x = max.x + max.w / 2
-        f.w = max.w / 2
-    elseif position == "up" then
+    if position == "up" then
         -- Keep the window's current width/x; extend it to fill the full
         -- screen height (top and bottom edges to the very ends).
         local cur = win:frame()
@@ -42,22 +40,6 @@ local function frameFor(position, win)
         f.w = cur.w
     elseif position == "down" then
         f.y = max.y + max.h / 2
-        f.h = max.h / 2
-    elseif position == "topleft" then
-        f.w = max.w / 2
-        f.h = max.h / 2
-    elseif position == "topright" then
-        f.x = max.x + max.w / 2
-        f.w = max.w / 2
-        f.h = max.h / 2
-    elseif position == "bottomleft" then
-        f.y = max.y + max.h / 2
-        f.w = max.w / 2
-        f.h = max.h / 2
-    elseif position == "bottomright" then
-        f.x = max.x + max.w / 2
-        f.y = max.y + max.h / 2
-        f.w = max.w / 2
         f.h = max.h / 2
     elseif position == "leftthird" then
         f.w = max.w / 3
