@@ -5,6 +5,7 @@
 --   Ctrl+Alt + Return             -> maximize to fill the whole display
 --   Ctrl+Alt + U                  -> cycle corner quarters (clockwise from nearest)
 --   Ctrl+Alt + D                  -> cycle vertical thirds (left -> center -> right, from nearest)
+--   Ctrl+Alt + E                  -> toggle left/right two-thirds (from nearest)
 --   Ctrl+Alt + J                  -> cycle measured four-up frames (left -> up -> down -> right)
 --   Ctrl+Alt + Delete             -> revert the last snap (press again to toggle back)
 --
@@ -49,6 +50,11 @@ local function frameFor(position, win)
     elseif position == "rightthird" then
         f.x = max.x + max.w * 2 / 3
         f.w = max.w / 3
+    elseif position == "lefttwothirds" or position == "righttwothirds" then
+        f.w = math.floor(max.w * 2 / 3 + 0.5)
+        if position == "righttwothirds" then
+            f.x = max.x + max.w - f.w
+        end
     elseif position == "maximize" then
         -- Fill the whole screen (full work area, not macOS fullscreen mode).
         -- f already equals max, so nothing more to do.
@@ -167,6 +173,10 @@ function M.start()
     -- Vertical thirds, cycled left -> center -> right starting from the nearest.
     hs.hotkey.bind(mods, "d", function()
         cycle("thirds", {"leftthird", "centerthird", "rightthird"})
+    end)
+
+    hs.hotkey.bind(mods, "e", function()
+        cycle("twoThirds", {"lefttwothirds", "righttwothirds"})
     end)
 
     -- The four slots match the current VS Code, ChatGPT, Chrome and Warp

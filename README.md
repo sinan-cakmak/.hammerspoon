@@ -2,7 +2,7 @@
 
 A keyboard- and mouse-driven window manager for macOS, built on
 [Hammerspoon](https://www.hammerspoon.org/). It provides smooth window
-movement/resizing, half/quarter/third snapping with cycling, a one-key revert,
+movement/resizing, cycling snap presets, a one-key revert,
 and a Rectangle-style "quick throw" where you fling the window under your cursor
 into preset zones by holding a modifier and flicking the mouse.
 
@@ -17,10 +17,10 @@ tweak, and extend.
 - **Magnetic edge-snapping**: while moving or resizing with the keyboard, edges
   snap flush to nearby window and screen edges so windows butt together instead
   of overlapping — keep pushing to break free.
-- **Snapping**: halves, full height, maximize, corner quarters, vertical thirds,
-  and a measured four-up layout.
-- **Cycling presets**: one key steps through corners, thirds, or the measured
-  four-up slots, starting from whichever slot is nearest.
+- **Snapping** supports halves, full height, maximize, corner quarters,
+  vertical thirds, two-thirds, and a measured four-up layout.
+- **Cycling presets** start at the nearest position. Repeat the shortcut to
+  cycle through corners, thirds, two-thirds, or the measured four-up slots.
 - **Revert / toggle**: undo the last snap, press again to toggle back.
 - **Quick throw**: hold `Cmd+Option`, a white dot locks onto the cursor, flick
   the mouse toward a zone, release to drop the window there — with a live
@@ -115,6 +115,7 @@ or a screen edge. Keep holding the key to push past the magnet.
 | `Ctrl+Option + -`       | Shrink (centered)                                              |
 | `Ctrl+Option + U`       | Cycle corner quarters, clockwise from the nearest              |
 | `Ctrl+Option + D`       | Cycle vertical thirds (left → center → right) from the nearest |
+| `Ctrl+Option + E`       | Toggle left and right two-thirds, starting on the nearer side   |
 | `Ctrl+Option + J`       | Cycle four-up (left → up → down → right) from the nearest        |
 | `Ctrl+Option + C`       | Recenter the window (keeps its current size)                   |
 | `Ctrl+Option + Delete`  | Revert the last snap (press again to toggle back)              |
@@ -197,7 +198,7 @@ their height, anchored at the top or bottom edge.
 │   └── move-window-to-space   # Compiled local helper used by Spotify mode
 └── modules/
     ├── window_move.lua   # Held-arrow move / resize engine + magnetic snapping
-    ├── window_snap.lua   # Halves, maximize, corner/third cycling, recenter, revert
+    ├── window_snap.lua   # Halves, maximize, cycling presets, recenter, revert
     ├── window_throw.lua  # Cmd+Option quick throw
     ├── window_display.lua # Send the window between displays
     ├── window_tile_resize.lua # Coupled movement/resizing of adjacent windows
