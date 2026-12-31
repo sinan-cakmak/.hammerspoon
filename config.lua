@@ -38,7 +38,8 @@ return {
         display   = {"ctrl", "alt", "cmd"},     -- send window to another display
         search    = {"ctrl", "alt", "cmd"},     -- search selected text
         openCode  = {"ctrl", "alt", "cmd"},     -- open active directory in VS Code
-        codexOpenCode = {"ctrl", "alt", "cmd"},          -- open Codex project in VS Code
+        codexOpenCode = {"ctrl", "alt", "cmd"},  -- open Codex checkout in VS Code
+        codexOpenWarp = {"ctrl", "alt", "cmd"},  -- open Codex checkout in a new Warp tab
         debugKey  = {"ctrl", "shift", "alt"},   -- diagnostics
     },
 

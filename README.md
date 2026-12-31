@@ -32,8 +32,8 @@ tweak, and extend.
   default browser without replacing the clipboard.
 - **Open active directories in VS Code** from Finder or Warp without typing into
   a terminal pane that may already be running a process.
-- **Open Codex projects in VS Code** with `Ctrl+Option+Cmd+V`, including from a
-  new chat before sending the first message.
+- **Open the focused Codex chat's worktree** in VS Code with `Ctrl+Option+Cmd+V`
+  or a new Warp tab with `Ctrl+Option+Cmd+W`. Both also work in unsent chats.
 - **Spotify Desktop mode** keeps Spotify alone on the rightmost Desktop of its
   display. It reuses that Desktop if empty or creates one to its right if
   occupied. The shortcut centers Spotify at 2022 × 1208, even when it is already
@@ -170,7 +170,8 @@ their height, anchored at the top or bottom edge.
 | `Ctrl+Shift+Alt + C` | Calibration: show the `rx`/`ry` under the cursor      |
 | `Ctrl+Shift+Alt + D` | Dump quick-throw diagnostics to the log               |
 | `Ctrl+Option+Cmd + V` | Open Finder's or Warp's active directory in VS Code |
-| `Ctrl+Option+Cmd + V` | Open the focused Codex chat's project folder in VS Code (Codex only) |
+| `Ctrl+Option+Cmd + V` | Open the focused Codex chat's worktree or project folder in VS Code |
+| `Ctrl+Option+Cmd + W` | Open the same Codex directory in a new Warp tab |
 | `Fn+F` / `Ctrl+Cmd+F` | Place Spotify alone on the rightmost Desktop (Spotify only) |
 | `Cmd+Option + ↑ / ↓` | Previous / next Chrome tab                             |
 | `Cmd+Option+Shift + ↑ / ↓` | Travel while selecting Chrome tabs (extension required) |
@@ -190,6 +191,7 @@ their height, anchored at the top or bottom edge.
 ├── config.lua            # All tunables (modifiers, accent, throw zones, steps)
 ├── lib/
 │   ├── util.lua          # Shared helpers (color, logger)
+│   ├── codex_projects.lua # Resolve the focused chat's local worktree or project root
 │   └── coupling.lua      # Suppression flag so placement operations don't
 │                         #   resize neighbours via coupled edges
 ├── helpers/
@@ -205,7 +207,7 @@ their height, anchored at the top or bottom edge.
     ├── click_points.lua  # Fn+F1 / Fn+F2 click fixed screen spots
     ├── search_selection.lua # Google selected text in the default browser
     ├── finder_vscode.lua # Open Finder/Warp's current directory in VS Code
-    ├── codex_vscode.lua  # Open the selected Codex project's main folder in VS Code
+    ├── codex_vscode.lua  # Open the focused Codex chat's folder in VS Code or Warp
     ├── spotify_space.lua # Place Spotify alone on the rightmost Desktop
     ├── chrome_tabs.lua      # Bridge for Chrome traversal/selection shortcuts
     └── app_control.lua   # Unminimize, app utilities
@@ -227,6 +229,8 @@ All tunables live in [`config.lua`](config.lua):
 - **`mods`** — the modifier combos for each feature group.
 - **`mods.codexOpenCode`** — modifiers for the Codex-to-VS-Code shortcut
   (`{"ctrl", "alt", "cmd"}` by default, with the `V` key).
+- **`mods.codexOpenWarp`** — modifiers for the new Warp tab shortcut in Codex
+  (`{"ctrl", "alt", "cmd"}` by default, with the `W` key).
 - **`accent`** — the overlay color (azure by default).
 - **`move`** — step sizes, acceleration, timer interval, minimum window size, and
   `snapDistance` (magnetic snap radius in px; `0` disables magnetism).
@@ -237,18 +241,22 @@ All tunables live in [`config.lua`](config.lua):
 - **`clicks`** — the `Fn+F1`/`Fn+F2` click targets and cursor-restore toggle.
 - **`debug`** — set `true` to write logs to `/tmp/hs.log`.
 
-### Codex projects in VS Code
+### Codex worktrees in VS Code and Warp
 
-Press `Ctrl+Option+Cmd+V` to open the local project's first source folder in
-Visual Studio Code. Only the focused Codex window counts. In a new chat, choose
-a project on **This computer** and use the shortcut before sending a message.
+With Codex focused, press `Ctrl+Option+Cmd+V` for Visual Studio Code or
+`Ctrl+Option+Cmd+W` for a new Warp tab. Both shortcuts use the worktree of the
+chat in the focused window. Warp opens a [new tab](https://docs.warp.dev/terminal/more-features/uri-scheme/)
+without typing into an existing shell.
 
-Hammerspoon reads the project name from the new chat's picker or the existing
-chat's toolbar through macOS Accessibility. It looks up that name in the local
-project catalog in `$CODEX_HOME/state_<version>.sqlite` (default `~/.codex`).
-Older installations use the catalog in `.codex-global-state.sqlite` or
-`.codex-global-state.json`. If the project is missing, ambiguous, or unavailable
-locally, the shortcut shows an alert. It never uses the last saved selection.
+For a chat without a worktree, both shortcuts use the project's first source
+folder. In a new chat, simply select a project on **This computer**. No message
+is required.
+
+Hammerspoon reads the project and chat title through macOS Accessibility and
+checks Codex's local databases under `$CODEX_HOME` (default `~/.codex`). If
+identically titled chats in the same project point to different checkouts,
+rename one of them to disambiguate. An unavailable folder or ambiguous match
+shows an alert.
 
 ### Click points
 

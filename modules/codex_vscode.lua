@@ -1,10 +1,9 @@
--- Ctrl+Option+Cmd+V opens the focused Codex chat's primary source in VS Code.
+-- Open the focused Codex chat's checkout in VS Code or a new Warp tab.
 local cfg = require("config")
+local projects = require("lib.codex_projects")
 local M = {}
 local CODEX_BUNDLE_ID = "com.openai.codex"
-local CODEX_HOME = os.getenv("CODEX_HOME") or (os.getenv("HOME") .. "/.codex")
 local NO_PROJECT = "Select a local Codex project first"
-local NO_FOLDER = "Could not find the selected project's main folder"
 
 -- Electron wraps its app document in native views. Stop at the first web area
 -- so embedded browser tabs and other windows never supply the selection.
@@ -45,7 +44,7 @@ local function chatProject(banner)
             for _, button in ipairs(toolbar:attributeValue("AXChildren") or {}) do
                 if button:attributeValue("AXRole") == "AXPopUpButton" then
                     local name = (description(button) or ""):match("^Project: (.+)$")
-                    if name then return name end
+                    if name then return name, button:attributeValue("AXTitle") end
                 end
             end
         end
@@ -76,133 +75,76 @@ local function windowProject(window)
     for _, area in ipairs(search(doc, "AXLandmarkSearchKey")) do
         local role = area:attributeValue("AXSubrole")
         if role == "AXLandmarkBanner" then
-            local name = chatProject(area)
-            if name then return name end
+            local name, title = chatProject(area)
+            if name then return name, title end
         elseif role == "AXLandmarkMain" then
             return draftProject(area)
         end
     end
 end
 
--- Codex moved the project catalog to the versioned app-server database.
--- Never use a stale global selection or a thread's most recent working folder.
-local function stateDatabase()
-    local newest, path = 0, nil
-    for file in hs.fs.dir(CODEX_HOME) do
-        local version = tonumber(file:match("^state_(%d+)%.sqlite$"))
-        if version and version > newest then
-            newest, path = version, CODEX_HOME .. "/" .. file
-        end
-    end
-    return path
-end
-
-local function query(path, sql, visit)
-    local sqlite = hs.sqlite3
-    local db = sqlite.open(path, sqlite.OPEN_READONLY)
-    if not db then return false end
-    db:busy_timeout(100)
-    local result = db:exec(sql, function(_, _, values)
-        visit(values)
-        return 0
-    end)
-    db:close()
-    return result == sqlite.OK
-end
-
-local function legacyProjects()
-    local base = CODEX_HOME .. "/.codex-global-state"
-    if hs.fs.attributes(base .. ".sqlite", "mode") then
-        local raw
-        local ok = query(base .. ".sqlite",
-            "SELECT value FROM settings WHERE scope = 'global' AND key = 'local-projects'",
-            function(row) raw = row[1] end)
-        if ok and raw then return hs.json.decode(raw) end
-    else
-        local state = hs.json.read(base .. ".json")
-        return state and state["local-projects"]
-    end
-end
-
-local function localProjects()
-    local path = stateDatabase()
-    if not path then return legacyProjects() end
-    local projects = {}
-    local ok = query(path, [[
-        SELECT p.name, r.path
-        FROM projects p LEFT JOIN project_roots r
-            ON r.project_id = p.id AND r.position = 0
-    ]], function(row)
-        projects[#projects + 1] = {name = row[1], rootPaths = {row[2]}}
-    end)
-    if ok then return projects end
-    -- Pre-migration databases have threads but no project tables.
-    local found = false
-    if query(path, "SELECT 1 FROM sqlite_master WHERE name = 'projects'",
-        function() found = true end) and not found then
-        return legacyProjects()
-    end
-end
-
 function M.currentProjectPath(application)
     local app = hs.axuielement.applicationElement(application or CODEX_BUNDLE_ID)
     local window = app and app:attributeValue("AXFocusedWindow")
-    local readable, name = pcall(windowProject, window)
+    local readable, name, title = pcall(windowProject, window)
     if not readable then return nil, "Could not read the focused Codex chat" end
     if not name then return nil, NO_PROJECT end
-    local ok, projects = pcall(localProjects)
-    if not ok or type(projects) ~= "table" then
+    local ok, path, err = pcall(projects.folder, name, title)
+    if not ok then
+        hs.printf("[codex_vscode] lookup failed: %s", tostring(path))
         return nil, "Could not read Codex's local projects"
     end
-    local match
-    for _, project in pairs(projects) do
-        if type(project) == "table" and project.name == name then
-            if match then return nil, "Multiple local Codex projects are named " .. name end
-            match = project
-        end
-    end
-    local roots = match and match.rootPaths
-    local path = type(roots) == "table" and roots[1]
-    if type(path) ~= "string" or path:sub(1, 1) ~= "/" then return nil, NO_FOLDER end
-    return path
+    return path, err
 end
 
 local function isCodex(app)
     return app ~= nil and app:bundleID() == CODEX_BUNDLE_ID
 end
 
-function M.openProject()
+local tasks = {}
+local function openFolder(target)
     local app = hs.application.frontmostApplication()
     if not isCodex(app) then return end
     local path, err = M.currentProjectPath(app)
     if not path then hs.alert.show(err); return end
     if hs.fs.attributes(path, "mode") ~= "directory" then
-        hs.alert.show("The Codex project's main folder is unavailable")
+        hs.alert.show("The Codex chat's folder is unavailable")
         return
+    end
+    local args = {"-a", target, path}
+    if target == "Warp" then
+        -- A deep link starts a fresh tab without typing into an existing shell.
+        args = {"-b", "dev.warp.Warp-Stable", "warp://action/new_tab?path=" .. hs.http.encodeForQuery(path)}
     end
     local task
     task = hs.task.new("/usr/bin/open", function(exitCode, _, stderr)
-        M.task = nil
+        tasks[task] = nil
         if exitCode ~= 0 then
-            hs.alert.show("Could not open the project in Visual Studio Code")
+            hs.alert.show("Could not open the folder in " .. target)
             hs.printf("[codex_vscode] open failed: %s", tostring(stderr))
         end
-    end, {"-a", "Visual Studio Code", path})
-    M.task = task
+    end, args)
+    if task then tasks[task] = true end
     if not task or not task:start() then
-        M.task = nil
-        hs.alert.show("Could not launch Visual Studio Code")
+        if task then tasks[task] = nil end
+        hs.alert.show("Could not launch " .. target)
     end
 end
+
+function M.openProject() openFolder("Visual Studio Code") end
+function M.openWarp() openFolder("Warp") end
 
 function M.start()
     if M.hotkey then return end
     M.hotkey = hs.hotkey.new(cfg.mods.codexOpenCode or {"ctrl", "alt", "cmd"}, "v", M.openProject)
+    M.warpHotkey = hs.hotkey.new(cfg.mods.codexOpenWarp or {"ctrl", "alt", "cmd"}, "w", M.openWarp)
     local function updateHotkey()
         if isCodex(hs.application.frontmostApplication()) then
             M.hotkey:enable()
+            M.warpHotkey:enable()
         else
             M.hotkey:disable()
+            M.warpHotkey:disable()
         end
     end
     M.watcher = hs.application.watcher.new(function(_, event)
