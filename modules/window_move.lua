@@ -7,6 +7,7 @@
 --   (the dragged edge also magnetically snaps to nearby window/screen edges)
 
 local cfg = require("config")
+local coupling = require("lib.coupling")
 
 local M = {}
 
@@ -34,6 +35,7 @@ function M.start()
     local virtual  = nil   -- {id = winId, f = frame}
     local snapCtx  = nil   -- {others = {frames}, screen = frame}
     local lastSet  = nil   -- frame we last applied
+    local resizeGesture
 
     local function captureSnapCtx(win)
         local others, id = {}, win:id()
@@ -171,6 +173,21 @@ function M.start()
         if not win then return end
         local live = win:frame()
 
+        -- Each held step starts at the last accepted layout. A pinned edge
+        -- or an app minimum must not accumulate hidden movement in virtual.
+        if actions.grow or actions.shrink then
+            if actions.grow and actions.shrink then return end
+            local delta = actions.grow and baseStep or -baseStep
+            local dw = math.max(delta, math.min(0, minSize - live.w))
+            local dh = math.max(delta, math.min(0, minSize - live.h))
+            resizeGesture = resizeGesture or {}
+            coupling.resize(win, {x = live.x - dw/2, y = live.y - dh/2,
+                                  w = live.w + dw, h = live.h + dh}, resizeGesture)
+            virtual, lastSet, snapCtx = nil, nil, nil
+            return
+        end
+
+        if not snapCtx then captureSnapCtx(win) end
         -- Sync the virtual frame to the live window when focus changes or the
         -- window moved by some other means since we last set it (e.g. a throw).
         if not virtual or virtual.id ~= win:id() then
@@ -191,17 +208,6 @@ function M.start()
         if directions.down  then f.y = f.y + step end
         if directions.left  then f.x = f.x - step end
         if directions.right then f.x = f.x + step end
-
-        -- Centered resizing
-        if actions.grow then
-            f.x = f.x - baseStep / 2; f.y = f.y - baseStep / 2
-            f.w = f.w + baseStep; f.h = f.h + baseStep
-        end
-        if actions.shrink then
-            f.x = f.x + baseStep / 2; f.y = f.y + baseStep / 2
-            f.w = math.max(minSize, f.w - baseStep)
-            f.h = math.max(minSize, f.h - baseStep)
-        end
 
         -- Directional expanding
         if actions.growTop    then f.y = f.y - baseStep; f.h = f.h + baseStep end
@@ -242,11 +248,8 @@ function M.start()
         return false
     end
 
-    -- Snapshot neighbour/screen edges once, when a gesture begins.
     local function beginGesture()
         if timer then return end
-        local win = hs.window.focusedWindow()
-        if win then captureSnapCtx(win) end
         timer = hs.timer.doEvery(interval, updateWindow)
     end
 
@@ -264,6 +267,7 @@ function M.start()
     local function stopAction(key)
         if directions[key] ~= nil then directions[key] = false end
         if actions[key] ~= nil then actions[key] = false end
+        if key == "grow" or key == "shrink" then resizeGesture = nil end
         if not anyActive() and timer then
             timer:stop(); timer = nil
             -- Drop per-gesture snapping state so the next drive starts fresh.

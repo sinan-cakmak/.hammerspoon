@@ -32,8 +32,8 @@ tweak, and extend.
   default browser without replacing the clipboard.
 - **Open active directories in VS Code** from Finder or Warp without typing into
   a terminal pane that may already be running a process.
-- **Open Codex projects in VS Code** with `Ctrl+Option+Cmd+V`, using the selected
-  local project's main source folder.
+- **Open Codex projects in VS Code** with `Ctrl+Option+Cmd+V`, including from a
+  new chat before sending the first message.
 - **Spotify Desktop mode** keeps Spotify alone on the rightmost Desktop of its
   display. It reuses that Desktop if empty or creates one to its right if
   occupied. The shortcut centers Spotify at 2022 × 1208, even when it is already
@@ -170,7 +170,7 @@ their height, anchored at the top or bottom edge.
 | `Ctrl+Shift+Alt + C` | Calibration: show the `rx`/`ry` under the cursor      |
 | `Ctrl+Shift+Alt + D` | Dump quick-throw diagnostics to the log               |
 | `Ctrl+Option+Cmd + V` | Open Finder's or Warp's active directory in VS Code |
-| `Ctrl+Option+Cmd + V` | Open the selected Codex project's main folder in VS Code (Codex only) |
+| `Ctrl+Option+Cmd + V` | Open the focused Codex chat's project folder in VS Code (Codex only) |
 | `Fn+F` / `Ctrl+Cmd+F` | Place Spotify alone on the rightmost Desktop (Spotify only) |
 | `Cmd+Option + ↑ / ↓` | Previous / next Chrome tab                             |
 | `Cmd+Option+Shift + ↑ / ↓` | Travel while selecting Chrome tabs (extension required) |
@@ -239,12 +239,16 @@ All tunables live in [`config.lua`](config.lua):
 
 ### Codex projects in VS Code
 
-With the Codex desktop app focused, press `Ctrl+Option+Cmd+V` to open the selected
-local project's first source folder in Visual Studio Code. On each keypress,
-Hammerspoon reads the current account's project selection from
-`.codex-global-state.sqlite` in `$CODEX_HOME` (default `~/.codex`). Older
-installs that only have `.codex-global-state.json` use that file. A missing or
-remote selection, or an unavailable folder, shows an alert.
+Press `Ctrl+Option+Cmd+V` to open the local project's first source folder in
+Visual Studio Code. Only the focused Codex window counts. In a new chat, choose
+a project on **This computer** and use the shortcut before sending a message.
+
+Hammerspoon reads the project name from the new chat's picker or the existing
+chat's toolbar through macOS Accessibility. It looks up that name in the local
+project catalog in `$CODEX_HOME/state_<version>.sqlite` (default `~/.codex`).
+Older installations use the catalog in `.codex-global-state.sqlite` or
+`.codex-global-state.json`. If the project is missing, ambiguous, or unavailable
+locally, the shortcut shows an alert. It never uses the last saved selection.
 
 ### Click points
 

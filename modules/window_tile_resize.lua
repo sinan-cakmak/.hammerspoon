@@ -29,7 +29,9 @@ function M.start()
     local minSize = conf.minSize or 80
     local DTOL    = 2                          -- px: ignore sub-pixel jitter
 
-    local frames = {}  -- winId -> last known frame
+    -- Keyboard resizes record all participants here immediately. The delayed
+    -- windowMoved event must never replay an earlier layout as a manual drag.
+    local frames = coupling.frames
 
     -- Accessibility frame notifications can arrive after mouse-up and Command
     -- release. Remember Command for the whole gesture and its trailing events.

@@ -73,12 +73,10 @@ end
 -- Remember each window's frame before we change it, so a snap can be reverted.
 local prevFrames = {}
 
--- Set a window's frame, first stashing its current frame for revert/toggle.
--- The 0 duration disables the default ~0.2s slide animation, so snaps are instant.
-local function applyFrame(win, newFrame)
-    prevFrames[win:id()] = win:frame()
-    coupling.suspend(win:id())  -- a preset should not resize touching windows
-    win:setFrame(newFrame, 0)
+local function applyFrame(win, newFrame, independent)
+    local old = win:frame()
+    local ok, group = coupling.resize(win, newFrame, nil, independent)
+    if ok then prevFrames[win:id()] = {frame = old, group = group} end
 end
 
 -- Restore the focused window's pre-snap frame. Swaps current<->saved so
@@ -89,15 +87,18 @@ local function revert()
     local id = win:id()
     local saved = prevFrames[id]
     if not saved then return end
-    prevFrames[id] = win:frame()
-    coupling.suspend(id)
-    win:setFrame(saved, 0)  -- 0 = instant, matching applyFrame
+    if saved.group then
+        local ok, reverse = coupling.restore(win, saved.group)
+        if ok then saved.group = reverse end
+    else
+        applyFrame(win, saved.frame, true)
+    end
 end
 
 local function snapWindow(position)
     local win = hs.window.focusedWindow()
     if not win then return end
-    applyFrame(win, frameFor(position, win))
+    applyFrame(win, frameFor(position, win), position == "maximize" or position == "center")
 end
 
 -- True if two frames match within a tolerance (window managers round sizes).
